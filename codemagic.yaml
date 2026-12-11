@@ -1,0 +1,59 @@
+workflows:
+  android-apk:
+    name: Nafahat LIVE FX - Android APK
+    max_build_duration: 90
+    instance_type: linux_x2
+    environment:
+      flutter: stable
+    scripts:
+      - name: Extract starter source
+        script: |
+          mkdir -p starter app
+          unzip -o nafahat_live_fx_source.zip -d starter
+          flutter create --platforms=android --project-name nafahat_live_fx app
+          cp starter/nafahat_live_fx_starter/pubspec.yaml app/pubspec.yaml
+          cp starter/nafahat_live_fx_starter/lib/main.dart app/lib/main.dart
+      - name: Configure Android permissions and minimum SDK
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("app/android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text(encoding="utf-8")
+          permissions = '''
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+              <uses-feature android:name="android.hardware.microphone" android:required="false" />
+          '''
+          if "android.permission.INTERNET" not in content:
+              content = content.replace("<manifest", "<manifest" + permissions, 1)
+          manifest.write_text(content, encoding="utf-8")
+
+          for gradle in [
+              Path("app/android/app/build.gradle.kts"),
+              Path("app/android/app/build.gradle"),
+          ]:
+              if gradle.exists():
+                  s = gradle.read_text(encoding="utf-8")
+                  s = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", s)
+                  s = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", s)
+                  gradle.write_text(s, encoding="utf-8")
+          PY
+      - name: Resolve Flutter dependencies
+        script: |
+          cd app
+          flutter pub get
+      - name: Analyze source
+        script: |
+          cd app
+          flutter analyze
+      - name: Build Android APK
+        script: |
+          cd app
+          flutter build apk --debug
+    artifacts:
+      - app/build/app/outputs/flutter-apk/*.apk
